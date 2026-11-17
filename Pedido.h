@@ -85,4 +85,47 @@ bool Pedido::operator>=(const Pedido &right) const {
     return total >= right.total;
 }
 
+class IndicePedido {
+private:
+    int id;
+    Pedido pedido;
+public:
+    IndicePedido();
+    IndicePedido(int, Pedido);
+    int getId() const;
+    Pedido getPedido() const;
+    bool operator<(const IndicePedido&) const;
+    bool operator>(const IndicePedido&) const;
+    bool operator==(const IndicePedido&) const;
+};
+
+IndicePedido::IndicePedido() {
+    id = 0;
+}
+
+IndicePedido::IndicePedido(int _id, Pedido _pedido) {
+    id = _id;
+    pedido = _pedido;
+}
+
+int IndicePedido::getId() const { return id; }
+Pedido IndicePedido::getPedido() const { return pedido; }
+
+bool IndicePedido::operator<(const IndicePedido &right) const {
+    return id < right.id;
+}
+
+bool IndicePedido::operator>(const IndicePedido &right) const {
+    return id > right.id;
+}
+
+bool IndicePedido::operator==(const IndicePedido &right) const {
+    return id == right.id;
+}
+
+std::ostream& operator<<(std::ostream &salida, const IndicePedido &indice) {
+    salida << indice.getId();
+    return salida;
+}
+
 #endif
