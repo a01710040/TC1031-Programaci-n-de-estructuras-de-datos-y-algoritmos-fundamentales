@@ -6,6 +6,7 @@
 #include "Pedido.h"
 #include "Sorts.h"
 #include "dlist.h"
+#include "avl.h"
 
 bool aEntero(const std::string &texto, int &valor) {
     std::stringstream aux(texto);
@@ -41,7 +42,11 @@ bool leerPedido(const std::string &linea, Pedido &pedido) {
     return true;
 }
 
-int cargarPedidos(const std::string &archivo, DList<Pedido> &lista, int &omitidas) {
+IndicePedido claveDeId(int id) {
+    return IndicePedido(id, Pedido());
+}
+
+int cargarPedidos(const std::string &archivo, DList<Pedido> &lista, AVL<IndicePedido> &indice, int &omitidas) {
     std::ifstream entrada(archivo.c_str());
     std::string linea;
     int cargados = 0;
@@ -61,8 +66,9 @@ int cargarPedidos(const std::string &archivo, DList<Pedido> &lista, int &omitida
         }
 
         Pedido pedido;
-        if (leerPedido(linea, pedido)) {
+        if (leerPedido(linea, pedido) && !indice.find(claveDeId(pedido.getId()))) {
             lista.add(pedido);
+            indice.add(IndicePedido(pedido.getId(), pedido));
             cargados++;
         } else {
             omitidas++;
@@ -104,16 +110,12 @@ void imprimirOrdenados(DList<Pedido> &lista) {
     }
 }
 
-bool buscarPorId(DList<Pedido> &lista, int id, Pedido &encontrado) {
-    DListIterator<Pedido> it(&lista);
+bool buscarPorId(AVL<IndicePedido> &indice, int id, Pedido &encontrado) {
+    IndicePedido resultado;
 
-    it.begin();
-    while (!it.end()) {
-        if (it().getId() == id) {
-            encontrado = it();
-            return true;
-        }
-        ++it;
+    if (indice.find(claveDeId(id), resultado)) {
+        encontrado = resultado.getPedido();
+        return true;
     }
     return false;
 }
@@ -133,6 +135,130 @@ int pedidosDeCliente(DList<Pedido> &lista, const std::string &texto) {
     return encontrados;
 }
 
+bool fechaValida(const std::string &fecha) {
+    if (fecha.size() != 10) return false;
+    for (int i = 0; i < 10; i++) {
+        if (i == 4 || i == 7) {
+            if (fecha[i] != '-') return false;
+        } else if (fecha[i] < '0' || fecha[i] > '9') {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool textoValido(const std::string &texto) {
+    return !texto.empty() && texto.find(',') == std::string::npos;
+}
+
+int posicionDeId(DList<Pedido> &lista, int id) {
+    DListIterator<Pedido> it(&lista);
+    int posicion = 0;
+
+    it.begin();
+    while (!it.end()) {
+        if (it().getId() == id) {
+            return posicion;
+        }
+        posicion++;
+        ++it;
+    }
+    return -1;
+}
+
+bool leerNuevoPedido(AVL<IndicePedido> &indice, Pedido &nuevo) {
+    std::string campoId, cliente, fecha, tipoCafe, campoKg, campoTotal;
+    int id;
+    double kg, total;
+
+    std::cout << "ID: ";
+    if (!std::getline(std::cin, campoId) || !aEntero(campoId, id) || id <= 0) {
+        std::cout << "\nEl ID debe ser un entero mayor a 0." << std::endl;
+        return false;
+    }
+    if (indice.find(claveDeId(id))) {
+        std::cout << "\nYa existe un pedido con el ID " << id << "." << std::endl;
+        return false;
+    }
+    std::cout << "Cliente: ";
+    if (!std::getline(std::cin, cliente) || !textoValido(cliente)) {
+        std::cout << "\nEl cliente no puede estar vacio ni tener comas." << std::endl;
+        return false;
+    }
+    std::cout << "Fecha (AAAA-MM-DD): ";
+    if (!std::getline(std::cin, fecha) || !fechaValida(fecha)) {
+        std::cout << "\nLa fecha debe tener el formato AAAA-MM-DD." << std::endl;
+        return false;
+    }
+    std::cout << "Tipo de cafe (Grano o Molido): ";
+    if (!std::getline(std::cin, tipoCafe) || !textoValido(tipoCafe)) {
+        std::cout << "\nEl tipo de cafe no puede estar vacio ni tener comas." << std::endl;
+        return false;
+    }
+    std::cout << "Cantidad en kg: ";
+    if (!std::getline(std::cin, campoKg) || !aDecimal(campoKg, kg) || kg <= 0) {
+        std::cout << "\nLos kg deben ser un numero mayor a 0." << std::endl;
+        return false;
+    }
+    std::cout << "Total: ";
+    if (!std::getline(std::cin, campoTotal) || !aDecimal(campoTotal, total) || total < 0) {
+        std::cout << "\nEl total debe ser un numero mayor o igual a 0." << std::endl;
+        return false;
+    }
+
+    nuevo = Pedido(id, cliente, fecha, tipoCafe, kg, total);
+    return true;
+}
+
+bool escribirPedido(std::ofstream &salida, const Pedido &p) {
+    salida << p.getId() << "," << p.getCliente() << "," << p.getFecha() << ","
+           << p.getTipoCafe() << "," << p.getCantidadKg() << "," << p.getTotal() << "\n";
+    return !salida.fail();
+}
+
+int guardarPedidos(const std::string &archivo, DList<Pedido> &lista) {
+    std::ofstream salida(archivo.c_str());
+    int guardados = 0;
+
+    if (!salida.is_open()) {
+        return -1;
+    }
+
+    salida << "id,cliente,fecha,tipoCafe,cantidadKg,total\n";
+    DListIterator<Pedido> it(&lista);
+    it.begin();
+    while (!it.end()) {
+        if (!escribirPedido(salida, it())) {
+            return -1;
+        }
+        guardados++;
+        ++it;
+    }
+    salida.close();
+    return guardados;
+}
+
+int exportarOrdenados(const std::string &archivo, DList<Pedido> &lista) {
+    std::ofstream salida(archivo.c_str());
+    Sorts<Pedido> ordenador;
+    std::vector<Pedido> pedidos = aVector(lista);
+    std::vector<Pedido> ordenados = ordenador.mergeSort(pedidos);
+
+    if (!salida.is_open()) {
+        return -1;
+    }
+
+    salida << "id,cliente,fecha,tipoCafe,cantidadKg,total\n";
+    int n = ordenados.size();
+    for (int i = 0; i < n; i++) {
+        if (!escribirPedido(salida, ordenados[i])) {
+            return -1;
+        }
+    }
+    salida.close();
+    return n;
+}
+
 void mostrarMenu() {
     std::cout << "\n===== Cafe Don Virginio: pedidos =====" << std::endl;
     std::cout << "1. Mostrar pedidos (en orden de registro)" << std::endl;
@@ -140,7 +266,11 @@ void mostrarMenu() {
     std::cout << "3. Buscar pedido por ID" << std::endl;
     std::cout << "4. Ver pedidos de un cliente" << std::endl;
     std::cout << "5. Ver primer y ultimo pedido registrados" << std::endl;
-    std::cout << "6. Salir" << std::endl;
+    std::cout << "6. Agregar un pedido" << std::endl;
+    std::cout << "7. Eliminar un pedido por ID" << std::endl;
+    std::cout << "8. Guardar pedidos en pedidos.csv" << std::endl;
+    std::cout << "9. Exportar reporte ordenado por total (reporte_ordenado.csv)" << std::endl;
+    std::cout << "0. Salir" << std::endl;
     std::cout << "Opcion: ";
 }
 
@@ -149,7 +279,7 @@ int leerOpcion() {
     int opcion;
 
     if (!std::getline(std::cin, linea)) {
-        return 6;
+        return 0;
     }
     if (!aEntero(linea, opcion)) {
         return -1;
@@ -160,11 +290,13 @@ int leerOpcion() {
 int main() {
     std::string archivo = "pedidos.csv";
     DList<Pedido> pedidos;
+    AVL<IndicePedido> indice;
     int omitidas;
     int cargados;
     int opcion;
+    bool sinGuardar = false;
 
-    cargados = cargarPedidos(archivo, pedidos, omitidas);
+    cargados = cargarPedidos(archivo, pedidos, indice, omitidas);
     if (cargados < 0) {
         std::cout << "No se pudo abrir el archivo: " << archivo << std::endl;
         return 1;
@@ -201,7 +333,7 @@ int main() {
             std::cout << "ID del pedido: ";
             if (!std::getline(std::cin, linea) || !aEntero(linea, id)) {
                 std::cout << "\nEl ID debe ser un numero entero." << std::endl;
-            } else if (buscarPorId(pedidos, id, encontrado)) {
+            } else if (buscarPorId(indice, id, encontrado)) {
                 std::cout << "\n" << encontrado.toString() << std::endl;
             } else {
                 std::cout << "\nNo existe un pedido con el ID " << id << "." << std::endl;
@@ -225,10 +357,55 @@ int main() {
                 std::cout << "Primero: " << pedidos.getFirst().toString() << std::endl;
                 std::cout << "Ultimo:  " << pedidos.getLast().toString() << std::endl;
             }
-        } else if (opcion != 6) {
+        } else if (opcion == 6) {
+            Pedido nuevo;
+
+            if (leerNuevoPedido(indice, nuevo)) {
+                pedidos.add(nuevo);
+                indice.add(IndicePedido(nuevo.getId(), nuevo));
+                sinGuardar = true;
+                std::cout << "\nPedido agregado. Recuerda guardar con la opcion 8." << std::endl;
+            }
+        } else if (opcion == 7) {
+            std::string linea;
+            int id;
+
+            std::cout << "ID del pedido a eliminar: ";
+            if (!std::getline(std::cin, linea) || !aEntero(linea, id)) {
+                std::cout << "\nEl ID debe ser un numero entero." << std::endl;
+            } else {
+                if (!indice.find(claveDeId(id))) {
+                    std::cout << "\nNo existe un pedido con el ID " << id << "." << std::endl;
+                } else {
+                    pedidos.remove(posicionDeId(pedidos, id));
+                    indice.remove(claveDeId(id));
+                    sinGuardar = true;
+                    std::cout << "\nPedido " << id << " eliminado. Recuerda guardar con la opcion 8." << std::endl;
+                }
+            }
+        } else if (opcion == 8) {
+            int guardados = guardarPedidos(archivo, pedidos);
+            if (guardados < 0) {
+                std::cout << "No se pudo escribir el archivo: " << archivo << std::endl;
+            } else {
+                sinGuardar = false;
+                std::cout << "Se guardaron " << guardados << " pedidos en " << archivo << "." << std::endl;
+            }
+        } else if (opcion == 9) {
+            int exportados = exportarOrdenados("reporte_ordenado.csv", pedidos);
+            if (exportados < 0) {
+                std::cout << "No se pudo escribir el archivo: reporte_ordenado.csv" << std::endl;
+            } else {
+                std::cout << "Se exportaron " << exportados << " pedidos a reporte_ordenado.csv." << std::endl;
+            }
+        } else if (opcion != 0) {
             std::cout << "Opcion invalida." << std::endl;
         }
-    } while (opcion != 6);
+    } while (opcion != 0);
+
+    if (sinGuardar) {
+        std::cout << "Aviso: hay cambios que no se guardaron en " << archivo << "." << std::endl;
+    }
 
     return 0;
 }
